@@ -11,6 +11,7 @@ from werkzeug.utils import secure_filename
 import time
 import requests
 import threading
+from urllib.parse import urlencode
 
 # Neues SDK
 from google import genai
@@ -578,6 +579,64 @@ def edit_location(id):
     conn.close()
     return render_template('edit_location.html', location=location, all_locations=all_locs)
 
+# --- Labelwerk-Anbindung ---
+# Labelwerk (github.com/robotfreak/labelwerk) läuft mit print_server.py auf dem Rechner am Drucker.
+# Der Link wird im Browser geöffnet, deshalb ist localhost dort der eigene Rechner.
+LABELWERK_URL = os.getenv('LABELWERK_URL', 'http://localhost:8765')
+
+def location_payloads(conn, only_id=None, max_items=20):
+    """Lagerorte mit Pfad, übergeordnetem Ort und Artikelnamen für Labels."""
+    locs = get_locations(conn)
+    by_id = {l['id']: l for l in locs}
+    items = {}
+    for r in conn.execute('SELECT location_id, name FROM items WHERE location_id IS NOT NULL ORDER BY name'):
+        items.setdefault(r['location_id'], []).append(r['name'])
+    out = []
+    for l in locs:
+        if only_id is not None and l['id'] != only_id:
+            continue
+        parent = by_id.get(l['parent_id'])
+        names = items.get(l['id'], [])
+        out.append({
+            'id': l['id'],
+            'name': l['name'],
+            'description': l['description'] or '',
+            'full_path': l['full_path'],
+            'parent_path': parent['full_path'] if parent else '',
+            'item_count': len(names),
+            'items': names[:max_items],
+        })
+    return out
+
+@app.route('/api/locations')
+def api_locations():
+    conn = get_db_connection()
+    try:
+        data = location_payloads(conn)
+    finally:
+        conn.close()
+    return jsonify(data)
+
+@app.route('/labelwerk/<int:id>')
+def labelwerk_label(id):
+    conn = get_db_connection()
+    try:
+        data = location_payloads(conn, only_id=id, max_items=12)
+    finally:
+        conn.close()
+    if not data:
+        return "Location not found", 404
+    loc = data[0]
+    params = {
+        'tpl': 'box',
+        'id': loc['name'],
+        'dbid': loc['id'],
+        'title': loc['description'],
+        'items': '\n'.join(loc['items']),
+        'loc': loc['parent_path'],
+    }
+    return redirect(LABELWERK_URL.rstrip('/') + '/?' + urlencode(params))
+
 # --- E-Reihen Generator ---
 E_SERIES = {
     'E3': [10, 22, 47],
@@ -769,10 +828,13 @@ if __name__ == '__main__':
     cert_path = os.path.join(base_dir, 'cert.pem')
     key_path = os.path.join(base_dir, 'key.pem')
     
+    # Debug-Modus nur auf Wunsch: Der Werkzeug-Debugger wäre sonst im ganzen Netz erreichbar.
+    debug = os.getenv('FLASK_DEBUG') == '1'
+
     if os.path.exists(cert_path) and os.path.exists(key_path):
         context = (cert_path, key_path)
         print(f"Starting with SSL context: {context}")
-        app.run(host='0.0.0.0', port=5000, debug=True, ssl_context=context)
+        app.run(host='0.0.0.0', port=5000, debug=debug, ssl_context=context)
     else:
         print("SSL certs not found, falling back to HTTP")
-        app.run(host='0.0.0.0', port=5000, debug=True)
+        app.run(host='0.0.0.0', port=5000, debug=debug)

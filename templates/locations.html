@@ -72,6 +72,9 @@
                               <li><h6 class="dropdown-header">Download PDF</h6></li>
                               <li><a class="dropdown-item" href="{{ url_for('download_label', location_id=loc['id'], size='30x14', format='pdf') }}">30x14mm.pdf</a></li>
                               <li><a class="dropdown-item" href="{{ url_for('download_label', location_id=loc['id'], size='50x14', format='pdf') }}">50x14mm.pdf</a></li>
+                              <li><hr class="dropdown-divider"></li>
+                              <li><h6 class="dropdown-header">Labelwerk</h6></li>
+                              <li><a class="dropdown-item" target="_blank" rel="noopener" href="{{ url_for('labelwerk_label', id=loc['id']) }}">In Labelwerk öffnen</a></li>
                             </ul>
                             
                             <a href="{{ url_for('index', location_id=loc['id']) }}" class="btn btn-primary">

@@ -4,6 +4,7 @@ inventory system for your makerspace or private users with some extra features:
 * pick up light. Light up the box with the item you search for
 * KI picture scan. Bulk creation of unsorted articles from a picure. What is in the box
 * QR Scan. Create QR-COde labels for the cheap Fichero label printer and scan the QR-Code with your smartphone camera
+* Labelwerk. Open a location in [Labelwerk](https://github.com/robotfreak/labelwerk) ("In Labelwerk öffnen" in the label menu) and print it directly on a Phomemo label printer. `/api/locations` lists all locations as JSON for Labelwerk. Set `LABELWERK_URL` if Labelwerk does not run on `http://localhost:8765`.
 * Neighborhood search. Scan for items in the databases of your buddies if you are running out of stock 
 
 ## requirements
@@ -20,4 +21,4 @@ inventory system for your makerspace or private users with some extra features:
 4. Activate the virtual environment with ```source .env/bin/activate```
 5. Install the needed python libraries with ```pip3 install -r requirements.txt```
 6. Create a sample database with ```python3 init_db.py````
-7. Start the web app with ```python3 app.py```
+7. Start the web app with ```python3 app.py``` (set `FLASK_DEBUG=1` for the debug mode; it is off by default because the debugger would be reachable from the network)
