@@ -13,18 +13,27 @@ import uuid
 import secrets
 import requests
 import threading
-from urllib.parse import urlencode
+from urllib.parse import urlencode, quote
 
 # Neues SDK
 from google import genai
 from google.genai import types
 
-load_dotenv() # .env laden
-
-# Alle Pfade relativ zum Programmordner, nicht zum Arbeitsverzeichnis
-# (sonst legt sqlite3 unter systemd still eine leere inventory.db an).
+# Alle Pfade relativ zum Programmordner, nicht zum Arbeitsverzeichnis.
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MAIN_DB = os.path.join(BASE_DIR, 'inventory.db')
+load_dotenv(os.path.join(BASE_DIR, '.env')) # .env neben app.py laden
+
+def _path_from_env(name, default):
+    """Pfad aus .env/Umgebung; relative Angaben gelten ab dem Programmordner."""
+    value = os.getenv(name)
+    if not value:
+        return default
+    return os.path.join(BASE_DIR, os.path.expanduser(value))
+
+# Hauptdatenbank und Ordner für weitere Datenbanken, in .env überschreibbar:
+#   INVENTORY_DB=/home/pi/daten/inventory.db
+#   INVENTORY_DB_FOLDER=/home/pi/daten/databases
+MAIN_DB = _path_from_env('INVENTORY_DB', os.path.join(BASE_DIR, 'inventory.db'))
 UPLOAD_FOLDER = os.path.join(BASE_DIR, 'static', 'uploads')
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
@@ -39,14 +48,15 @@ if not _secret:
     _secret = secrets.token_hex(32)
 app.config['SECRET_KEY'] = _secret
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
-app.config['DB_FOLDER'] = os.path.join(BASE_DIR, 'databases')
+app.config['DB_FOLDER'] = _path_from_env('INVENTORY_DB_FOLDER', os.path.join(BASE_DIR, 'databases'))
 app.config['MAX_CONTENT_LENGTH'] = 32 * 1024 * 1024  # 32 MB pro Anfrage
 
 os.makedirs(app.config['DB_FOLDER'], exist_ok=True)
 
 def get_db_connection(db_path=MAIN_DB):
-    # Erlaubt dynamische Pfade (für externe DBs)
-    conn = sqlite3.connect(db_path)
+    # Erlaubt dynamische Pfade (für externe DBs).
+    # mode=rw: eine fehlende Datei ist ein Fehler, statt still eine leere DB anzulegen.
+    conn = sqlite3.connect(f"file:{quote(os.path.abspath(db_path))}?mode=rw", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -328,7 +338,8 @@ def index():
                 
             conn.close()
         except Exception as e:
-            print(f"❌ Fehler beim Lesen von {db_info['name']}: {e}")
+            print(f"❌ Fehler beim Lesen von {db_info['name']} ({db_info['path']}): {e}")
+            flash(f"Fehler beim Lesen von {db_info['name']} ({db_info['path']}): {e}")
             # Fehlerhaftes DB überspringen, aber weitermachen
             continue
 
@@ -800,7 +811,22 @@ def qr_code(id):
     img_io.seek(0)
     return send_file(img_io, mimetype='image/png')
 
+def check_main_db():
+    """Beim Start melden, welche Datenbank benutzt wird und was drin ist."""
+    if not os.path.exists(MAIN_DB):
+        print(f"❌ Datenbank {MAIN_DB} fehlt. INVENTORY_DB in .env setzen oder init_db.py (nur für Neuinstallation).")
+        return
+    try:
+        conn = get_db_connection()
+        n_items = conn.execute('SELECT COUNT(*) FROM items').fetchone()[0]
+        n_locs = conn.execute('SELECT COUNT(*) FROM locations').fetchone()[0]
+        conn.close()
+        print(f"📦 Datenbank {MAIN_DB}: {n_items} Artikel, {n_locs} Orte")
+    except sqlite3.Error as e:
+        print(f"❌ Datenbank {MAIN_DB} nicht lesbar: {e}")
+
 if __name__ == '__main__':
+    check_main_db()
     # SSL Support
     cert_path = os.path.join(BASE_DIR, 'cert.pem')
     key_path = os.path.join(BASE_DIR, 'key.pem')

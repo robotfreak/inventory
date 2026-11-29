@@ -55,3 +55,20 @@ issue certificates your devices trust).
   (or install mkcert there and run `CAROOT=<folder with rootCA.pem> mkcert -install`).
 * **Labelwerk:** start the print server with `--inventory-cert rootCA.pem` (path to the copied file);
   `--inventory-insecure` is then no longer needed.
+
+## Running as a service / moving the installation
+
+`app.py` reads `inventory.db`, `databases/`, `static/uploads/`, `.env` and the certificates from its own
+folder, no matter from which directory it is started. On start it prints which database it uses and how many
+items and locations it contains, e.g. `📦 Datenbank /home/pi/…/inventory.db: 84 Artikel, 12 Orte`.
+A missing database is reported instead of silently creating an empty one.
+
+To keep the data somewhere else, set it in `.env` (relative paths count from the folder of `app.py`):
+
+```
+INVENTORY_DB=/home/pi/daten/inventory.db
+INVENTORY_DB_FOLDER=/home/pi/daten/databases
+```
+
+`deploy/inventory.service` is an example systemd unit. When moving to a new folder, stop the service first and
+copy `inventory.db`, `databases/`, `static/uploads/`, `.env`, `cert.pem` and `key.pem` from the old folder.
