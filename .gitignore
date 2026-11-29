@@ -205,3 +205,8 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Lokale Daten und Zertifikate (Repo ist öffentlich)
+*.db
+*.db-journal
+*.pem
