@@ -1,0 +1,15 @@
+# Beispiel für /etc/systemd/system/inventory.service
+# Pfade an den Ordner anpassen, in dem das Repo auf dem Raspi liegt.
+[Unit]
+Description=Inventory (Lagerverwaltung)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/work/makerspace-verwaltung/inventory
+ExecStart=/home/pi/work/makerspace-verwaltung/inventory/venv/bin/python3 app.py
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
