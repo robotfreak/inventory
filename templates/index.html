@@ -54,7 +54,7 @@
                 <div class="col-12 mt-2">
                     <button type="submit" class="btn btn-primary w-100">🔍 Suchen / Filtern</button>
                     {% if search or current_cat or current_loc or low_stock %}
-                        <a href="{{ url_for('index') }}" class="btn btn-outline-secondary w-100 mt-2">Filter zurücksetzen</a>
+                        <a href="{{ url_for('index', db=current_db) }}" class="btn btn-outline-secondary w-100 mt-2">Filter zurücksetzen</a>
                     {% endif %}
                 </div>
             </form>
@@ -67,7 +67,7 @@
                 <tr>
                     <!-- Helper Macro für Sortier-Links -->
                     {% macro sort_link(col, title) %}
-                        <a href="{{ url_for('index', sort=col, order='desc' if sort == col and order == 'asc' else 'asc', q=search, category_id=current_cat, location_id=current_loc, low_stock=low_stock) }}" 
+                        <a href="{{ url_for('index', sort=col, order='desc' if sort == col and order == 'asc' else 'asc', db=current_db, q=search, category_id=current_cat, location_id=current_loc, low_stock=low_stock) }}" 
                            class="text-white text-decoration-none d-block">
                            {{ title }}
                            {% if sort == col %}
@@ -107,14 +107,14 @@
                     <td>
                         {% if item['location_name'] %}
                             <div class="d-flex align-items-center">
-                                <a href="{{ url_for('index', location_id=item['location_id']) }}" 
+                                <a href="{{ url_for('index', location_id=item['location_id'], db=item['_db_id']) }}" 
                                    class="text-decoration-none text-secondary small" 
                                    title="{{ item['location_name'] }}">
                                    📍 {{ item['location_name'].split(' > ')[-1] }} 
                                    <!-- Nur letztes Element anzeigen, Hover zeigt Full Path -->
                                 </a>
                                 {% if item['wled_ip'] %}
-                                    <button onclick="flashLocation({{ item['location_id'] }})" class="btn btn-sm btn-link text-warning p-0 ms-1">💡</button>
+                                    <button onclick="flashLocation({{ item['location_id'] }}, '{{ item['_db_id'] }}')" class="btn btn-sm btn-link text-warning p-0 ms-1">💡</button>
                                 {% endif %}
                             </div>
                         {% else %}
@@ -148,8 +148,8 @@
     </div>
 
     <script>
-    function flashLocation(id) {
-        fetch('/api/flash/' + id, {method: 'POST'})
+    function flashLocation(id, db) {
+        fetch('/api/flash/' + id + '?db=' + encodeURIComponent(db || 'local'), {method: 'POST'})
             .then(r => r.json())
             .then(d => {
                 if(!d.success) alert(d.msg);

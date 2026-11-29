@@ -9,6 +9,8 @@ from dotenv import load_dotenv
 from PIL import Image, ImageDraw, ImageFont
 from werkzeug.utils import secure_filename
 import time
+import uuid
+import secrets
 import requests
 import threading
 from urllib.parse import urlencode
@@ -19,19 +21,30 @@ from google.genai import types
 
 load_dotenv() # .env laden
 
-UPLOAD_FOLDER = 'static/uploads'
-if not os.path.exists(UPLOAD_FOLDER):
-    os.makedirs(UPLOAD_FOLDER)
+# Alle Pfade relativ zum Programmordner, nicht zum Arbeitsverzeichnis
+# (sonst legt sqlite3 unter systemd still eine leere inventory.db an).
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MAIN_DB = os.path.join(BASE_DIR, 'inventory.db')
+UPLOAD_FOLDER = os.path.join(BASE_DIR, 'static', 'uploads')
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
+# Erlaubte Dateiendungen für Uploads (wird serverseitig geprüft)
+ALLOWED_DATASHEET = {'pdf'}
+ALLOWED_IMAGE = {'png', 'jpg', 'jpeg', 'gif', 'webp'}
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = 'dev-key-1234'
+_secret = os.getenv('SECRET_KEY')
+if not _secret:
+    print("⚠️ SECRET_KEY fehlt in .env, verwende zufälligen Schlüssel (gilt bis zum Neustart)")
+    _secret = secrets.token_hex(32)
+app.config['SECRET_KEY'] = _secret
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
-app.config['DB_FOLDER'] = 'databases'
+app.config['DB_FOLDER'] = os.path.join(BASE_DIR, 'databases')
+app.config['MAX_CONTENT_LENGTH'] = 32 * 1024 * 1024  # 32 MB pro Anfrage
 
-if not os.path.exists(app.config['DB_FOLDER']):
-    os.makedirs(app.config['DB_FOLDER'])
+os.makedirs(app.config['DB_FOLDER'], exist_ok=True)
 
-def get_db_connection(db_path='inventory.db'):
+def get_db_connection(db_path=MAIN_DB):
     # Erlaubt dynamische Pfade (für externe DBs)
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
@@ -39,7 +52,7 @@ def get_db_connection(db_path='inventory.db'):
 
 def get_all_databases():
     """Gibt eine Liste aller verfügbaren Datenbanken zurück."""
-    dbs = [{'id': 'local', 'name': '🏠 Hauptlager (Server)', 'path': 'inventory.db'}]
+    dbs = [{'id': 'local', 'name': '🏠 Hauptlager (Server)', 'path': MAIN_DB}]
     
     # Suche im DB-Ordner nach weiteren .db Dateien
     for f in os.listdir(app.config['DB_FOLDER']):
@@ -53,6 +66,30 @@ def get_all_databases():
                 'path': os.path.join(app.config['DB_FOLDER'], f)
             })
     return dbs
+
+def resolve_db(db_id):
+    """DB-ID (z.B. 'local' oder 'peter.db') auf einen Pfad abbilden.
+    Nur bekannte Datenbanken, damit keine fremden Pfade geöffnet werden."""
+    for d in get_all_databases():
+        if d['id'] == db_id:
+            return d['path']
+    return None
+
+def save_upload(field, allowed):
+    """Datei aus request.files[field] speichern, Dateiname oder None zurückgeben.
+    Prüft die Endung und stellt ein Präfix voran, damit gleichnamige Dateien
+    anderer Artikel nicht überschrieben werden."""
+    file = request.files.get(field)
+    if not file or not file.filename:
+        return None
+    filename = secure_filename(file.filename)
+    ext = filename.rsplit('.', 1)[-1].lower() if '.' in filename else ''
+    if not filename or ext not in allowed:
+        flash(f'{file.filename}: Dateityp nicht erlaubt (erlaubt: {", ".join(sorted(allowed))})')
+        return None
+    filename = f"{uuid.uuid4().hex[:8]}_{filename}"
+    file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
+    return filename
 
 def get_categories(conn):
     return conn.execute('SELECT * FROM categories ORDER BY name').fetchall()
@@ -112,16 +149,21 @@ def databases():
     if request.method == 'POST':
         if 'db_file' in request.files:
             file = request.files['db_file']
-            if file and file.filename.endswith('.db'):
-                filename = secure_filename(file.filename)
+            filename = secure_filename(file.filename or '')
+            if filename.endswith('.db'):
                 file.save(os.path.join(app.config['DB_FOLDER'], filename))
                 flash(f'Datenbank {filename} hochgeladen!')
+            else:
+                flash('Nur .db-Dateien erlaubt.')
         elif 'delete' in request.form:
             filename = request.form['delete']
-            path = os.path.join(app.config['DB_FOLDER'], filename)
-            if os.path.exists(path):
+            # Nur externe Datenbanken aus databases/ löschen, nie das Hauptlager
+            path = resolve_db(filename) if filename != 'local' else None
+            if path and os.path.exists(path):
                 os.remove(path)
                 flash(f'Datenbank {filename} gelöscht.')
+            else:
+                flash('Datenbank nicht gefunden.')
                 
     dbs = get_all_databases()
     # Lokale DB rausfiltern für die Verwaltung (man soll sich nicht selbst löschen)
@@ -131,7 +173,10 @@ def databases():
 
 @app.route('/api/flash/<int:location_id>', methods=['POST'])
 def api_flash(location_id):
-    conn = get_db_connection()
+    db_path = resolve_db(request.args.get('db', 'local'))
+    if not db_path:
+        return jsonify({'success': False, 'msg': 'Datenbank unbekannt'})
+    conn = get_db_connection(db_path)
     loc = conn.execute('SELECT * FROM locations WHERE id = ?', (location_id,)).fetchone()
     conn.close()
     
@@ -309,14 +354,9 @@ def index():
 def item_detail(id):
     db_id = request.args.get('db', 'local')
     
-    # Pfad finden
-    db_path = 'inventory.db'
-    if db_id != 'local':
-        path = os.path.join(app.config['DB_FOLDER'], db_id)
-        if os.path.exists(path):
-            db_path = path
-        else:
-            return "Datenbank nicht gefunden", 404
+    db_path = resolve_db(db_id)
+    if not db_path:
+        return "Datenbank nicht gefunden", 404
 
     conn = get_db_connection(db_path)
     # Join mit Locations und Categories
@@ -360,46 +400,10 @@ def create():
         min_quantity = request.form.get('min_quantity', 0)
         notes = request.form.get('notes', '')
         
-        datasheet = None
-        datasheet2 = None
-        image1 = None
-        image2 = None
-
-        if 'datasheet' in request.files:
-            file = request.files['datasheet']
-            if file and file.filename != '':
-                filename = secure_filename(file.filename)
-                if filename:
-                    upload_path = os.path.join(app.config['UPLOAD_FOLDER'], filename)
-                    file.save(upload_path)
-                    datasheet = filename
-
-        if 'datasheet2' in request.files:
-            file = request.files['datasheet2']
-            if file and file.filename != '':
-                filename = secure_filename(file.filename)
-                if filename:
-                    upload_path = os.path.join(app.config['UPLOAD_FOLDER'], filename)
-                    file.save(upload_path)
-                    datasheet2 = filename
-
-        if 'image1' in request.files:
-            file = request.files['image1']
-            if file and file.filename != '':
-                filename = secure_filename(file.filename)
-                if filename:
-                    upload_path = os.path.join(app.config['UPLOAD_FOLDER'], filename)
-                    file.save(upload_path)
-                    image1 = filename
-                    
-        if 'image2' in request.files:
-            file = request.files['image2']
-            if file and file.filename != '':
-                filename = secure_filename(file.filename)
-                if filename:
-                    upload_path = os.path.join(app.config['UPLOAD_FOLDER'], filename)
-                    file.save(upload_path)
-                    image2 = filename
+        datasheet = save_upload('datasheet', ALLOWED_DATASHEET)
+        datasheet2 = save_upload('datasheet2', ALLOWED_DATASHEET)
+        image1 = save_upload('image1', ALLOWED_IMAGE)
+        image2 = save_upload('image2', ALLOWED_IMAGE)
 
         if not name:
             flash('Name ist Pflicht!')
@@ -448,6 +452,9 @@ def scan_qr():
 def edit(id):
     conn = get_db_connection()
     item = conn.execute('SELECT * FROM items WHERE id = ?', (id,)).fetchone()
+    if not item:
+        conn.close()
+        return "Item not found", 404
     categories = get_categories(conn)
     locations = get_locations(conn)
 
@@ -460,38 +467,10 @@ def edit(id):
         min_quantity = request.form.get('min_quantity')
         notes = request.form.get('notes', '')
         
-        datasheet = item['datasheet']
-        if 'datasheet' in request.files:
-            file = request.files['datasheet']
-            if file and file.filename != '':
-                filename = secure_filename(file.filename)
-                file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
-                datasheet = filename
-
-        # Support for new files
-        datasheet2 = item['datasheet2'] if 'datasheet2' in item.keys() else None
-        if 'datasheet2' in request.files:
-            file = request.files['datasheet2']
-            if file and file.filename != '':
-                filename = secure_filename(file.filename)
-                file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
-                datasheet2 = filename
-
-        image1 = item['image1'] if 'image1' in item.keys() else None
-        if 'image1' in request.files:
-            file = request.files['image1']
-            if file and file.filename != '':
-                filename = secure_filename(file.filename)
-                file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
-                image1 = filename
-
-        image2 = item['image2'] if 'image2' in item.keys() else None
-        if 'image2' in request.files:
-            file = request.files['image2']
-            if file and file.filename != '':
-                filename = secure_filename(file.filename)
-                file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
-                image2 = filename
+        datasheet = save_upload('datasheet', ALLOWED_DATASHEET) or item['datasheet']
+        datasheet2 = save_upload('datasheet2', ALLOWED_DATASHEET) or item['datasheet2']
+        image1 = save_upload('image1', ALLOWED_IMAGE) or item['image1']
+        image2 = save_upload('image2', ALLOWED_IMAGE) or item['image2']
 
         conn.execute('UPDATE items SET name = ?, category_id = ?, location_id = ?, sub_location = ?, quantity = ?, min_quantity = ?, notes = ?, datasheet = ?, datasheet2 = ?, image1 = ?, image2 = ?'
                      ' WHERE id = ?',
@@ -822,11 +801,9 @@ def qr_code(id):
     return send_file(img_io, mimetype='image/png')
 
 if __name__ == '__main__':
-    # SSL Support - Absolute paths are safer for systemd
-    import os
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    cert_path = os.path.join(base_dir, 'cert.pem')
-    key_path = os.path.join(base_dir, 'key.pem')
+    # SSL Support
+    cert_path = os.path.join(BASE_DIR, 'cert.pem')
+    key_path = os.path.join(BASE_DIR, 'key.pem')
     
     # Debug-Modus nur auf Wunsch: Der Werkzeug-Debugger wäre sonst im ganzen Netz erreichbar.
     debug = os.getenv('FLASK_DEBUG') == '1'

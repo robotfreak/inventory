@@ -11,7 +11,7 @@
         </div>
     </div>
     
-    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" type="text/javascript"></script>
     <script>
         function onScanSuccess(decodedText, decodedResult) {
             // Stop scanning once found
@@ -47,7 +47,11 @@
             }
             
             // Fallback
-            document.getElementById('result').innerHTML = '<div class="alert alert-success">Code gefunden: ' + decodedText + ' <br> (Kein bekanntes Format)</div>';
+            // textContent statt innerHTML: QR-Inhalt nie als HTML einfügen
+            const box = document.createElement('div');
+            box.className = 'alert alert-success';
+            box.textContent = 'Code gefunden: ' + decodedText + ' (Kein bekanntes Format)';
+            document.getElementById('result').replaceChildren(box);
         }
 
         function onScanFailure(error) {
