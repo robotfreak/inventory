@@ -1,0 +1,32 @@
+{
+  "controllers": [
+    {
+      "id": 1,
+      "name": "WLED1",
+      "ip": "192.168.1.70",
+      "color": "#1c71d8",
+      "duration": 5
+    },
+    {
+      "id": 2,
+      "name": "WLED2",
+      "ip": "192.168.1.76",
+      "color": "#ff0000",
+      "duration": 5
+    },
+    {
+      "id": 3,
+      "name": "WLED3",
+      "ip": "192.168.1.77",
+      "color": "#ff0000",
+      "duration": 5
+    },
+    {
+      "id": 4,
+      "name": "WLED4",
+      "ip": "192.168.1.78",
+      "color": "#ff0000",
+      "duration": 5
+    }
+  ]
+}
