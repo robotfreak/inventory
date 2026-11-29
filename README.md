@@ -18,7 +18,8 @@ inventory system for your makerspace or private users with some extra features:
 ```git clone https://github.com/robotfreak/inventory.git```
 2. Change into the directory with ```cd inventory```
 3. Create a python virtual environment with ```python3 -m venv .venv```
-4. Activate the virtual environment with ```source .env/bin/activate```
+4. Activate the virtual environment with ```source .venv/bin/activate```
 5. Install the needed python libraries with ```pip3 install -r requirements.txt```
-6. Create a sample database with ```python3 init_db.py````
-7. Start the web app with ```python3 app.py``` (set `FLASK_DEBUG=1` for the debug mode; it is off by default because the debugger would be reachable from the network)
+6. Create a sample database with ```python3 init_db.py``` (only for a new installation: it deletes all existing tables)
+7. Put a `SECRET_KEY=<random string>` line into `.env` (e.g. from `python3 -c 'import secrets; print(secrets.token_hex(32))'`)
+8. Start the web app with ```python3 app.py``` (set `FLASK_DEBUG=1` for the debug mode; it is off by default because the debugger would be reachable from the network)
