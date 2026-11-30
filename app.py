@@ -101,6 +101,10 @@ def save_upload(field, allowed):
     file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
     return filename
 
+def has_column(conn, table, column):
+    """Prüft, ob eine Spalte existiert (ältere/neuere DBs haben z.B. kein wled_ip mehr)."""
+    return any(r['name'] == column for r in conn.execute(f'PRAGMA table_info({table})'))
+
 def get_categories(conn):
     return conn.execute('SELECT * FROM categories ORDER BY name').fetchall()
 
@@ -191,11 +195,12 @@ def api_flash(location_id):
     conn.close()
     
     if not loc: return jsonify({'success': False, 'msg': 'Ort unbekannt'})
-    if not loc['wled_ip']: return jsonify({'success': False, 'msg': 'Kein WLED'})
+    loc = dict(loc)
+    if not loc.get('wled_ip'): return jsonify({'success': False, 'msg': 'Kein WLED'})
     
     # Default Werte
-    idx = loc['led_index'] or 0
-    cnt = loc['led_count'] or 10
+    idx = loc.get('led_index') or 0
+    cnt = loc.get('led_count') or 10
     
     threading.Thread(target=wled_blink, args=(loc['wled_ip'], idx, cnt)).start()
     return jsonify({'success': True})
@@ -257,7 +262,7 @@ def index():
 
     # Query bauen (gilt für jede DB)
     query = """
-    SELECT i.*, c.name as category_name, l.name as location_name, l.wled_ip 
+    SELECT i.*, c.name as category_name, l.name as location_name, {wled_col}
     FROM items i
     LEFT JOIN categories c ON i.category_id = c.id
     LEFT JOIN locations l ON i.location_id = l.id
@@ -308,7 +313,9 @@ def index():
             conn = get_db_connection(db_info['path'])
             
             # Daten holen
-            items = conn.execute(query, params).fetchall()
+            # wled_ip gibt es nicht in jeder DB; dann NULL, damit die Abfrage nicht scheitert
+            wled_col = 'l.wled_ip' if has_column(conn, 'locations', 'wled_ip') else 'NULL AS wled_ip'
+            items = conn.execute(query.format(wled_col=wled_col), params).fetchall()
             
             # Zusatzinfos für Filter (nur von aktiver DB laden, sonst Chaos)
             if db_info['id'] == current_db or len(dbs_to_query) == 1:
@@ -559,15 +566,21 @@ def edit_location(id):
             parent_id = None
 
         if name:
-            conn.execute('UPDATE locations SET name = ?, description = ?, wled_ip = ?, led_index = ?, led_count = ?, parent_id = ? WHERE id = ?',
-                         (name, description, wled_ip, led_index, led_count, parent_id, id))
+            fields = {'name': name, 'description': description, 'parent_id': parent_id}
+            # WLED-Felder nur schreiben, wenn die DB sie noch hat
+            for col, val in (('wled_ip', wled_ip), ('led_index', led_index), ('led_count', led_count)):
+                if has_column(conn, 'locations', col):
+                    fields[col] = val
+            sets = ', '.join(f'{col} = ?' for col in fields)
+            conn.execute(f'UPDATE locations SET {sets} WHERE id = ?', (*fields.values(), id))
             conn.commit()
             flash('Ort aktualisiert!')
             conn.close()
             return redirect(url_for('locations'))
 
+    has_wled = has_column(conn, 'locations', 'wled_ip')
     conn.close()
-    return render_template('edit_location.html', location=location, all_locations=all_locs)
+    return render_template('edit_location.html', location=location, all_locations=all_locs, has_wled=has_wled)
 
 # --- Labelwerk-Anbindung ---
 # Labelwerk (github.com/robotfreak/labelwerk) läuft mit print_server.py auf dem Rechner am Drucker.

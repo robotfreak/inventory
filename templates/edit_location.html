@@ -30,6 +30,7 @@
                     <textarea name="description" class="form-control" rows="3">{{ location['description'] or '' }}</textarea>
                 </div>
                 
+                {% if has_wled %}
                 <hr>
                 <h5>💡 Pick-to-Light (WLED)</h5>
                 <div class="row g-3">
@@ -46,6 +47,7 @@
                         <input type="number" name="led_count" class="form-control" value="{{ location['led_count'] or 10 }}">
                     </div>
                 </div>
+                {% endif %}
 
                 <div class="d-grid gap-2 mt-4">
                     <button type="submit" class="btn btn-primary btn-lg">Speichern</button>
