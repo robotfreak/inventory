@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+
+{% block content %}
+    <h1>✅ Vorschläge für {{ location['name'] }}</h1>
+    <p class="text-muted small">Erkannt mit {{ model }}. Nur angehakte Zeilen werden übernommen. Namen und Mengen kannst du hier noch ändern.</p>
+
+    {% if not rows %}
+        <div class="alert alert-warning">Die KI hat nichts erkannt. Versuch es mit Nahaufnahmen der Etiketten.</div>
+        <a href="{{ url_for('scan_location', id=location['id']) }}" class="btn btn-primary">Nochmal scannen</a>
+    {% else %}
+    <form method="post" action="{{ url_for('scan_apply', id=location['id']) }}">
+        <input type="hidden" name="row_count" value="{{ rows|length }}">
+        <div class="table-responsive">
+        <table class="table align-middle">
+            <thead class="table-dark">
+                <tr><th>✔</th><th>Artikel</th><th>Menge</th><th>Kategorie</th><th>Fach</th><th>Erkannt</th></tr>
+            </thead>
+            <tbody>
+            {% for r in rows %}
+                {% set n = loop.index0 %}
+                {% set low = r['confidence'] is not none and r['confidence'] < 0.5 %}
+                <tr class="{% if r['existing'] %}table-info{% elif low %}table-warning{% endif %}">
+                    <td><input type="checkbox" name="use_{{ n }}" value="1" class="form-check-input" {% if not low %}checked{% endif %}></td>
+                    <td style="min-width: 220px">
+                        {% if r['existing'] %}
+                            <input type="hidden" name="existing_{{ n }}" value="{{ r['existing']['id'] }}">
+                            <div class="fw-bold">{{ r['existing']['name'] }}</div>
+                            <select name="mode_{{ n }}" class="form-select form-select-sm mt-1">
+                                <option value="update" selected>Menge setzen (bisher {{ r['existing']['quantity'] }})</option>
+                                <option value="new">trotzdem neu anlegen</option>
+                            </select>
+                        {% endif %}
+                        <input type="text" name="name_{{ n }}" class="form-control form-control-sm mt-1" value="{{ r['name'] }}">
+                        <input type="hidden" name="notes_{{ n }}" value="{{ ('Etikett: ' ~ r['marking']) if r['marking'] else '' }}{{ ' · ' if r['marking'] and r['notes'] else '' }}{{ r['notes'] }}">
+                    </td>
+                    <td style="max-width: 110px">
+                        <input type="number" min="0" name="quantity_{{ n }}" class="form-control form-control-sm" value="{{ r['quantity'] }}">
+                        {% if r['estimated'] %}<small class="text-muted">ca.</small>{% endif %}
+                    </td>
+                    <td>
+                        <select name="category_{{ n }}" class="form-select form-select-sm">
+                            <option value="">--</option>
+                            {% for c in categories %}
+                                <option value="{{ c['id'] }}" {% if c['id'] == r['category_id'] %}selected{% endif %}>{{ c['name'] }}</option>
+                            {% endfor %}
+                        </select>
+                    </td>
+                    <td style="max-width: 120px"><input type="text" name="sub_location_{{ n }}" class="form-control form-control-sm" placeholder="z.B. Fach 3"></td>
+                    <td class="small">
+                        {% if r['marking'] %}<div><code>{{ r['marking'] }}</code></div>{% endif %}
+                        {% if r['notes'] %}<div class="text-muted">{{ r['notes'] }}</div>{% endif %}
+                        {% if r['confidence'] is not none %}<span class="badge {% if low %}bg-warning text-dark{% else %}bg-light text-dark border{% endif %}">{{ (r['confidence'] * 100)|round|int }} %</span>{% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        <div class="d-grid gap-2">
+            <button type="submit" class="btn btn-success btn-lg">Übernehmen</button>
+            <a href="{{ url_for('scan_location', id=location['id']) }}" class="btn btn-secondary">Nochmal scannen</a>
+        </div>
+    </form>
+    {% endif %}
+{% endblock %}

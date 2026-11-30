@@ -50,7 +50,7 @@ if not _secret:
 app.config['SECRET_KEY'] = _secret
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 app.config['DB_FOLDER'] = _path_from_env('INVENTORY_DB_FOLDER', os.path.join(BASE_DIR, 'databases'))
-app.config['MAX_CONTENT_LENGTH'] = 32 * 1024 * 1024  # 32 MB pro Anfrage
+app.config['MAX_CONTENT_LENGTH'] = 64 * 1024 * 1024  # 64 MB pro Anfrage (mehrere Handyfotos beim Box-Scan)
 
 os.makedirs(app.config['DB_FOLDER'], exist_ok=True)
 
@@ -297,6 +297,170 @@ def identify_image_with_ai(image_data):
         
     except Exception as e:
         return {"error": f"AI Error mit Modell {model_name}: {str(e)}"}
+
+# --- Box-Scan: Inhalt einer Lagerbox per Foto erfassen ---
+GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-2.5-flash')
+SCAN_MAX_PX = 2000      # längste Bildkante; Aufdrucke müssen lesbar bleiben
+SCAN_MAX_IMAGES = 6
+
+SCAN_SCHEMA = {
+    'type': 'OBJECT',
+    'properties': {
+        'items': {
+            'type': 'ARRAY',
+            'items': {
+                'type': 'OBJECT',
+                'properties': {
+                    'name': {'type': 'STRING', 'description': 'Kurzer Artikelname, z.B. "Widerstand 10k 0,25W" oder "NE555 Timer"'},
+                    'marking': {'type': 'STRING', 'description': 'Wörtlich abgelesener Aufdruck/Etikettentext, sonst leer'},
+                    'quantity': {'type': 'INTEGER'},
+                    'quantity_estimated': {'type': 'BOOLEAN', 'description': 'true, wenn die Menge geschätzt oder vom Etikett übernommen ist'},
+                    'category': {'type': 'STRING', 'description': 'Exakt ein Name aus der Kategorienliste, sonst leer'},
+                    'existing_item_id': {'type': 'INTEGER', 'nullable': True, 'description': 'ID eines bereits vorhandenen Artikels, wenn es derselbe ist'},
+                    'confidence': {'type': 'NUMBER', 'description': '0 bis 1'},
+                    'notes': {'type': 'STRING'},
+                },
+                'required': ['name', 'quantity', 'quantity_estimated', 'confidence'],
+            },
+        },
+    },
+    'required': ['items'],
+}
+
+def scan_prompt(location, categories, existing):
+    cats = ', '.join(c['name'] for c in categories) or '(keine)'
+    known = '\n'.join(f"- ID {i['id']}: {i['name']} (Menge {i['quantity']}{', ' + i['sub_location'] if i['sub_location'] else ''})"
+                      for i in existing) or '- (Box ist bisher leer)'
+    return f"""Du hilfst bei der Inventur einer Elektronik-Werkstatt.
+Die Fotos zeigen den Inhalt der Lagerbox "{location['name']}" ({location['description'] or 'ohne Beschreibung'}).
+Darin liegen meist beschriftete Tütchen, Gurtabschnitte oder Schachteln.
+
+Aufgabe: Liste JEDEN unterscheidbaren Artikel als eigenen Eintrag.
+- Lies Etiketten und Aufdrucke wörtlich ab (Feld "marking") und leite den Namen daraus ab.
+  Das Etikett ist wichtiger als das Aussehen.
+- Was du nicht lesen kannst, beschreibe vorsichtig (z.B. "Widerstände, Wert unlesbar") mit niedriger confidence.
+- Menge: bis etwa 20 Stück zählen. Steht die Menge auf dem Etikett, nimm sie und setze quantity_estimated=true.
+  Sonst schätzen und quantity_estimated=true.
+- Gleiche Teile auf mehreren Fotos nur einmal aufführen.
+- Kategorie: exakt einer dieser Namen oder leer: {cats}
+- Diese Artikel sind schon in der Box eingetragen. Ist ein Teil darunter, setze existing_item_id:
+{known}
+Erfinde nichts, was nicht zu sehen ist."""
+
+def prepare_scan_image(data):
+    """Bild drehen (EXIF), auf SCAN_MAX_PX verkleinern, als JPEG-Bytes zurückgeben."""
+    from PIL import ImageOps
+    img = ImageOps.exif_transpose(Image.open(BytesIO(data)))
+    img = img.convert('RGB')
+    img.thumbnail((SCAN_MAX_PX, SCAN_MAX_PX))
+    out = BytesIO()
+    img.save(out, 'JPEG', quality=88)
+    return out.getvalue()
+
+def scan_box_with_ai(images, prompt):
+    """Fotos an Gemini schicken; gibt (liste, fehler) zurück."""
+    api_key = os.getenv('GOOGLE_API_KEY')
+    if not api_key:
+        return None, 'GOOGLE_API_KEY fehlt in .env'
+    try:
+        client = genai.Client(api_key=api_key)
+        parts = [prompt] + [types.Part.from_bytes(data=b, mime_type='image/jpeg') for b in images]
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=parts,
+            config=types.GenerateContentConfig(
+                response_mime_type='application/json',
+                response_schema=SCAN_SCHEMA,
+                temperature=0.1,
+            ),
+        )
+        data = json.loads(response.text or '{}')
+        items = data.get('items', []) if isinstance(data, dict) else data
+        return [i for i in items if isinstance(i, dict) and i.get('name')], None
+    except Exception as e:
+        return None, f'KI-Fehler ({GEMINI_MODEL}): {e}'
+
+def to_int(value, default=0):
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return default
+
+@app.route('/locations/<int:id>/scan', methods=('GET', 'POST'))
+def scan_location(id):
+    conn = get_db_connection()
+    location = conn.execute('SELECT * FROM locations WHERE id = ?', (id,)).fetchone()
+    if not location:
+        conn.close()
+        return "Location not found", 404
+    categories = get_categories(conn)
+    existing = conn.execute('SELECT id, name, quantity, sub_location FROM items WHERE location_id = ? ORDER BY name', (id,)).fetchall()
+    conn.close()
+
+    if request.method == 'GET':
+        return render_template('scan_box.html', location=location)
+
+    files = [f for f in request.files.getlist('images') if f and f.filename][:SCAN_MAX_IMAGES]
+    if not files:
+        flash('Bitte mindestens ein Foto auswählen.')
+        return redirect(url_for('scan_location', id=id))
+    try:
+        images = [prepare_scan_image(f.read()) for f in files]
+    except Exception as e:
+        flash(f'Bild nicht lesbar: {e}')
+        return redirect(url_for('scan_location', id=id))
+
+    found, error = scan_box_with_ai(images, scan_prompt(location, categories, existing))
+    if error:
+        flash(error)
+        return redirect(url_for('scan_location', id=id))
+
+    cat_by_name = {c['name'].lower(): c['id'] for c in categories}
+    existing_by_id = {i['id']: dict(i) for i in existing}
+    rows = []
+    for f in found:
+        ex = existing_by_id.get(f.get('existing_item_id'))
+        conf = f.get('confidence')
+        rows.append({
+            'name': f.get('name', '').strip(),
+            'marking': (f.get('marking') or '').strip(),
+            'quantity': to_int(f.get('quantity'), 1),
+            'estimated': bool(f.get('quantity_estimated')),
+            'category_id': cat_by_name.get((f.get('category') or '').lower()),
+            'existing': ex,
+            'confidence': conf if isinstance(conf, (int, float)) else None,
+            'notes': (f.get('notes') or '').strip(),
+        })
+    rows.sort(key=lambda r: (r['existing'] is None, -(r['confidence'] or 0)))
+    return render_template('scan_review.html', location=location, rows=rows,
+                           categories=categories, model=GEMINI_MODEL)
+
+@app.route('/locations/<int:id>/scan/apply', methods=('POST',))
+def scan_apply(id):
+    conn = get_db_connection()
+    if not conn.execute('SELECT 1 FROM locations WHERE id = ?', (id,)).fetchone():
+        conn.close()
+        return "Location not found", 404
+    created = updated = 0
+    for n in range(to_int(request.form.get('row_count'))):
+        if not request.form.get(f'use_{n}'):
+            continue
+        name = request.form.get(f'name_{n}', '').strip()
+        qty = to_int(request.form.get(f'quantity_{n}'))
+        existing_id = request.form.get(f'existing_{n}')
+        if existing_id and request.form.get(f'mode_{n}') == 'update':
+            cur = conn.execute('UPDATE items SET quantity = ? WHERE id = ? AND location_id = ?', (qty, existing_id, id))
+            updated += cur.rowcount
+        elif name:
+            notes = request.form.get(f'notes_{n}', '').strip()
+            conn.execute('INSERT INTO items (name, category_id, location_id, sub_location, quantity, min_quantity, notes) VALUES (?, ?, ?, ?, ?, 0, ?)',
+                         (name, request.form.get(f'category_{n}') or None, id,
+                          request.form.get(f'sub_location_{n}', '').strip(), qty, notes))
+            created += 1
+    conn.commit()
+    conn.close()
+    flash(f'{created} Artikel angelegt, {updated} Mengen aktualisiert.')
+    return redirect(url_for('index', location_id=id))
 
 @app.route('/')
 def index():
