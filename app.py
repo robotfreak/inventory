@@ -1,4 +1,5 @@
 import sqlite3
+import re
 import os
 import base64
 import json
@@ -154,6 +155,24 @@ def load_wled_controllers():
         print(f"❌ {WLED_CONFIG} nicht lesbar: {e}")
         return {}
     return {c['id']: c for c in data.get('controllers', []) if 'id' in c and c.get('ip')}
+
+def save_wled_controllers(controllers):
+    """Controller-Liste in wled_config.json schreiben (atomar, andere Schlüssel bleiben erhalten)."""
+    data = {}
+    try:
+        with open(WLED_CONFIG, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        pass
+    data['controllers'] = sorted(controllers, key=lambda c: c['id'])
+    tmp = WLED_CONFIG + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write('\n')
+    os.replace(tmp, WLED_CONFIG)
+
+HOST_RE = re.compile(r'^[A-Za-z0-9.\-:\[\]]{1,253}$')
+COLOR_RE = re.compile(r'^#[0-9A-Fa-f]{6}$')
 
 def hex_to_rgb(value, default=(255, 0, 0)):
     try:
@@ -626,6 +645,72 @@ def edit_location(id):
     controllers = sorted(load_wled_controllers().values(), key=lambda c: c['id'])
     return render_template('edit_location.html', location=location, all_locations=all_locs,
                            has_wled_ip=has_wled_ip, has_wled_id=has_wled_id, controllers=controllers)
+
+# --- WLED Admin ---
+@app.route('/wled', methods=('GET', 'POST'))
+def wled_admin():
+    controllers = load_wled_controllers()
+    if request.method == 'POST':
+        action = request.form.get('action')
+        try:
+            cid = int(request.form.get('id') or 0)
+        except ValueError:
+            cid = 0
+        if action == 'save':
+            name = request.form.get('name', '').strip()
+            ip = request.form.get('ip', '').strip()
+            color = request.form.get('color', '#ff0000').strip()
+            try:
+                duration = int(request.form.get('duration') or 5)
+            except ValueError:
+                duration = 0
+            if not HOST_RE.match(ip):
+                flash('Ungültige IP-Adresse oder Hostname.')
+            elif not COLOR_RE.match(color):
+                flash('Ungültige Farbe (Format #rrggbb).')
+            elif not 1 <= duration <= 60:
+                flash('Dauer muss zwischen 1 und 60 Sekunden liegen.')
+            else:
+                if not cid:
+                    cid = max(controllers, default=0) + 1
+                entry = dict(controllers.get(cid, {}))  # unbekannte Felder behalten
+                entry.update({'id': cid, 'name': name or f'WLED{cid}', 'ip': ip,
+                              'color': color.lower(), 'duration': duration})
+                controllers[cid] = entry
+                save_wled_controllers(list(controllers.values()))
+                flash(f'Controller {entry["name"]} gespeichert.')
+        elif action == 'delete' and cid in controllers:
+            used = wled_usage().get(cid, 0)
+            if used:
+                flash(f'{controllers[cid]["name"]} wird noch von {used} Ort(en) benutzt. Erst dort einen anderen Controller wählen.')
+            else:
+                name = controllers.pop(cid)['name']
+                save_wled_controllers(list(controllers.values()))
+                flash(f'Controller {name} gelöscht.')
+        elif action == 'test' and cid in controllers:
+            c = controllers[cid]
+            threading.Thread(target=wled_blink, args=(c['ip'], 0, 10, hex_to_rgb(c.get('color')),
+                                                      c.get('duration') or 5)).start()
+            flash(f'Test an {c["name"]} ({c["ip"]}) gesendet: LEDs 0–9.')
+        return redirect(url_for('wled_admin'))
+
+    usage = wled_usage()
+    rows = [dict(c, used=usage.get(c['id'], 0)) for c in sorted(controllers.values(), key=lambda c: c['id'])]
+    return render_template('wled_admin.html', controllers=rows, config_path=WLED_CONFIG)
+
+def wled_usage():
+    """Anzahl Orte je Controller-ID in der Hauptdatenbank."""
+    try:
+        conn = get_db_connection()
+        try:
+            if not has_column(conn, 'locations', 'wled_id'):
+                return {}
+            rows = conn.execute('SELECT wled_id, COUNT(*) AS n FROM locations WHERE wled_id IS NOT NULL GROUP BY wled_id')
+            return {r['wled_id']: r['n'] for r in rows}
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return {}
 
 # --- Labelwerk-Anbindung ---
 # Labelwerk (github.com/robotfreak/labelwerk) läuft mit print_server.py auf dem Rechner am Drucker.

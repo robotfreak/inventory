@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+
+{% block content %}
+    <h1>💡 WLED Admin</h1>
+    <p class="text-muted small">Controller aus <code>{{ config_path }}</code>. Welche LEDs zu einem Ort gehören, stellst du unter „Ort bearbeiten“ ein.</p>
+
+    <div class="table-responsive">
+    <table class="table align-middle">
+        <thead class="table-dark">
+            <tr><th>ID</th><th>Name</th><th>IP / Host</th><th>Farbe</th><th>Dauer (s)</th><th>Orte</th><th></th></tr>
+        </thead>
+        <tbody>
+        {% for c in controllers %}
+            <tr>
+                {% set f = 'wled-' ~ c['id'] %}
+                <td>{{ c['id'] }}</td>
+                <td><input form="{{ f }}" type="text" name="name" class="form-control form-control-sm" value="{{ c['name'] }}"></td>
+                <td><input form="{{ f }}" type="text" name="ip" class="form-control form-control-sm" value="{{ c['ip'] }}" required></td>
+                <td><input form="{{ f }}" type="color" name="color" class="form-control form-control-color" value="{{ c['color'] or '#ff0000' }}"></td>
+                <td style="max-width: 90px"><input form="{{ f }}" type="number" name="duration" min="1" max="60" class="form-control form-control-sm" value="{{ c['duration'] or 5 }}"></td>
+                <td>{{ c['used'] }}</td>
+                <td class="text-nowrap">
+                    <form id="{{ f }}" method="post">
+                        <input type="hidden" name="id" value="{{ c['id'] }}">
+                        <button type="submit" name="action" value="save" class="btn btn-sm btn-primary">Speichern</button>
+                        <button type="submit" name="action" value="test" class="btn btn-sm btn-warning" title="LEDs 0–9 blinken lassen">Test</button>
+                        <button type="submit" name="action" value="delete" class="btn btn-sm btn-outline-danger"
+                                {% if c['used'] %}disabled title="Wird noch von Orten benutzt"{% endif %}
+                                onclick="return confirm('Controller löschen?')">🗑️</button>
+                    </form>
+                </td>
+            </tr>
+        {% else %}
+            <tr><td colspan="7" class="text-muted">Noch keine Controller.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+
+    <div class="card mt-4">
+        <div class="card-header">➕ Neuer WLED-Streifen</div>
+        <div class="card-body">
+            <form method="post" class="row g-3 align-items-end">
+                <input type="hidden" name="action" value="save">
+                <div class="col-md-3">
+                    <label class="form-label small text-muted">Name</label>
+                    <input type="text" name="name" class="form-control" placeholder="z.B. WLED5">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small text-muted">IP / Host</label>
+                    <input type="text" name="ip" class="form-control" placeholder="192.168.1.80" required>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small text-muted">Farbe</label>
+                    <input type="color" name="color" class="form-control form-control-color" value="#ff0000">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small text-muted">Dauer (s)</label>
+                    <input type="number" name="duration" min="1" max="60" class="form-control" value="5">
+                </div>
+                <div class="col-md-2">
+                    <button type="submit" class="btn btn-primary w-100">Anlegen</button>
+                </div>
+            </form>
+        </div>
+    </div>
+{% endblock %}
