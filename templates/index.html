@@ -113,7 +113,7 @@
                                    📍 {{ item['location_name'].split(' > ')[-1] }} 
                                    <!-- Nur letztes Element anzeigen, Hover zeigt Full Path -->
                                 </a>
-                                {% if item['wled_ip'] %}
+                                {% if item['has_wled'] %}
                                     <button onclick="flashLocation({{ item['location_id'] }}, '{{ item['_db_id'] }}')" class="btn btn-sm btn-link text-warning p-0 ms-1">💡</button>
                                 {% endif %}
                             </div>
