@@ -72,3 +72,9 @@ INVENTORY_DB_FOLDER=/home/pi/daten/databases
 
 `deploy/inventory.service` is an example systemd unit. When moving to a new folder, stop the service first and
 copy `inventory.db`, `databases/`, `static/uploads/`, `.env`, `cert.pem` and `key.pem` from the old folder.
+
+## WLED (pick-to-light)
+
+Copy `wled_config.example.json` to `wled_config.json` and enter your WLED controllers, or add them in the
+app under „💡 WLED“. `wled_config.json` is not tracked by git, so changes on the server survive `git pull`.
+A location uses a controller via „Ort bearbeiten“ (controller, start LED, number of LEDs).

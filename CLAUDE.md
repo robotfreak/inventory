@@ -16,7 +16,8 @@ die ganze Logik in `app.py`.
 ## Daten
 
 - `locations` (`id`, `name`, `description`, `parent_id`, WLED-Felder), `items`, `categories`.
-- WLED: `locations.wled_id` verweist auf einen Controller in `wled_config.json` (IP, Farbe, Dauer),
+- WLED: `locations.wled_id` verweist auf einen Controller in `wled_config.json` (IP, Farbe, Dauer;
+  nicht in Git, Vorlage `wled_config.example.json`, bearbeitbar unter `/wled`),
   `led_index`/`led_count` wählen die LEDs. Ältere DBs mit `locations.wled_ip` gehen weiterhin;
   Abfragen dürfen sich auf keine der WLED-Spalten verlassen (`has_column()`).
 - Lagerorte können verschachtelt sein; `get_locations()` baut Pfade wie `Regal A > EUR014`.
