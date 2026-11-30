@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+
+{% block content %}
+    <h1>📸 Inhalt scannen: {{ location['name'] }}</h1>
+    <p class="text-muted">Box öffnen und fotografieren. Die KI liest die Etiketten der Tütchen und schlägt Artikel vor.
+       Du prüfst die Liste, bevor etwas gespeichert wird.</p>
+
+    <div class="card bg-light">
+        <div class="card-body">
+            <form method="post" enctype="multipart/form-data" onsubmit="this.querySelector('button').disabled=true; this.querySelector('button').innerText='⏳ Analysiere… (bis zu einer Minute)';">
+                <div class="mb-3">
+                    <label class="form-label">Fotos (bis zu 6)</label>
+                    <input type="file" name="images" class="form-control" accept="image/*" capture="environment" multiple required>
+                </div>
+                <div class="d-grid gap-2">
+                    <button type="submit" class="btn btn-primary btn-lg">🔍 Analysieren</button>
+                    <a href="{{ url_for('locations') }}" class="btn btn-secondary">Abbrechen</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="mt-4">
+        <h5>Tipps</h5>
+        <ul>
+            <li>Ein Übersichtsfoto, dann Nahaufnahmen, auf denen die Etiketten lesbar sind.</li>
+            <li>Tütchen so hinlegen, dass die Beschriftung nach oben zeigt, nicht überlappen.</li>
+            <li>Gutes, gleichmäßiges Licht, keine Spiegelungen auf der Folie.</li>
+        </ul>
+    </div>
+{% endblock %}

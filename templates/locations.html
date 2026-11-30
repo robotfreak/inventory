@@ -77,6 +77,7 @@
                               <li><a class="dropdown-item" target="_blank" rel="noopener" href="{{ url_for('labelwerk_label', id=loc['id']) }}">In Labelwerk öffnen</a></li>
                             </ul>
                             
+                            <a href="{{ url_for('scan_location', id=loc['id']) }}" class="btn btn-outline-primary" title="Inhalt per Foto erfassen">📸</a>
                             <a href="{{ url_for('index', location_id=loc['id']) }}" class="btn btn-primary">
                                 Inhalt ➡️
                             </a>
