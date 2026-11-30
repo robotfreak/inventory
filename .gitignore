@@ -210,3 +210,7 @@ __marimo__/
 *.db
 *.db-journal
 *.pem
+
+# Lokale WLED-Konfiguration (Vorlage: wled_config.example.json)
+wled_config.json
+wled_config.json.tmp

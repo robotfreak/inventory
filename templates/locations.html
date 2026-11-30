@@ -48,7 +48,7 @@
                             <h5 class="card-title m-0">{{ loc['name'] }}</h5>
                         </div>
                         <div class="btn-group btn-group-sm">
-                             {% if loc['wled_ip'] %}
+                             {% if loc['has_wled'] %}
                                 <button onclick="flashLocation({{ loc['id'] }})" class="btn btn-warning" title="LED blinken lassen">💡</button>
                             {% endif %}
                             <a href="{{ url_for('edit_location', id=loc['id']) }}" class="btn btn-outline-secondary">✏️</a>

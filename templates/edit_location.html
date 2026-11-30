@@ -30,14 +30,27 @@
                     <textarea name="description" class="form-control" rows="3">{{ location['description'] or '' }}</textarea>
                 </div>
                 
-                {% if has_wled %}
+                {% if has_wled_ip or has_wled_id %}
                 <hr>
                 <h5>💡 Pick-to-Light (WLED)</h5>
                 <div class="row g-3">
+                    {% if has_wled_id %}
+                    <div class="col-md-6">
+                        <label class="form-label">WLED-Controller</label>
+                        <select name="wled_id" class="form-select">
+                            <option value="">-- kein WLED --</option>
+                            {% for c in controllers %}
+                            <option value="{{ c['id'] }}" {% if location['wled_id'] == c['id'] %}selected{% endif %}>{{ c['name'] or c['id'] }} ({{ c['ip'] }})</option>
+                            {% endfor %}
+                        </select>
+                        {% if not controllers %}<div class="form-text">Keine Controller in wled_config.json gefunden.</div>{% endif %}
+                    </div>
+                    {% else %}
                     <div class="col-md-6">
                         <label class="form-label">WLED IP-Adresse</label>
                         <input type="text" name="wled_ip" class="form-control" value="{{ location['wled_ip'] or '' }}" placeholder="192.168.x.x">
                     </div>
+                    {% endif %}
                     <div class="col-md-3">
                         <label class="form-label">Start LED</label>
                         <input type="number" name="led_index" class="form-control" value="{{ location['led_index'] or 0 }}">
