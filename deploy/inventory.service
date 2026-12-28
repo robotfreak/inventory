@@ -1,14 +1,15 @@
-# Beispiel für /etc/systemd/system/inventory.service
-# Pfade an den Ordner anpassen, in dem das Repo auf dem Raspi liegt.
+# Vorlage für /etc/systemd/system/inventory.service. Im Ordner des Repos ausführen, als der Benutzer,
+# unter dem die App laufen soll. Der Befehl setzt Benutzer und Ordner ein:
+#   sed "s|@USER@|$USER|; s|@DIR@|$PWD|" deploy/inventory.service | sudo tee /etc/systemd/system/inventory.service
 [Unit]
 Description=Inventory (Lagerverwaltung)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=pi
-WorkingDirectory=/home/pi/work/makerspace-verwaltung/inventory
-ExecStart=/home/pi/work/makerspace-verwaltung/inventory/venv/bin/python3 app.py
+User=@USER@
+WorkingDirectory=@DIR@
+ExecStart=@DIR@/venv/bin/python3 app.py
 Restart=on-failure
 
 [Install]

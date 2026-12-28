@@ -33,8 +33,8 @@ def _path_from_env(name, default):
     return os.path.join(BASE_DIR, os.path.expanduser(value))
 
 # Hauptdatenbank und Ordner für weitere Datenbanken, in .env überschreibbar:
-#   INVENTORY_DB=/home/pi/daten/inventory.db
-#   INVENTORY_DB_FOLDER=/home/pi/daten/databases
+#   INVENTORY_DB=/srv/inventory/inventory.db
+#   INVENTORY_DB_FOLDER=/srv/inventory/databases
 MAIN_DB = _path_from_env('INVENTORY_DB', os.path.join(BASE_DIR, 'inventory.db'))
 UPLOAD_FOLDER = os.path.join(BASE_DIR, 'static', 'uploads')
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
@@ -1139,7 +1139,7 @@ if __name__ == '__main__':
     check_main_db()
     # Debug-Modus nur auf Wunsch: Der Werkzeug-Debugger wäre sonst im ganzen Netz erreichbar.
     debug = os.getenv('FLASK_DEBUG') == '1'
-    # Nur HTTP und nur für diesen Rechner: HTTPS und Login übernimmt Caddy, das auf demselben Raspi davorsteht.
+    # Nur HTTP und nur für diesen Rechner: HTTPS und Login übernimmt Caddy, das auf demselben Rechner davorsteht.
     host = os.getenv('INVENTORY_HOST', '127.0.0.1')
     if os.path.exists(os.path.join(BASE_DIR, 'cert.pem')):
         print("ℹ️ cert.pem wird nicht mehr benutzt, HTTPS kommt von Caddy (siehe README, Abschnitt HTTPS)")

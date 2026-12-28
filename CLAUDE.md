@@ -5,10 +5,12 @@ die ganze Logik in `app.py`.
 
 ## Betrieb
 
-- Läuft auf einem Raspberry Pi 500 unter `https://raspi500.local:15000`. HTTPS und Login macht
+- Läuft auf jedem Linux-Rechner mit Python 3. HTTPS (Port 15000) und Login macht
   Caddy (`https/` in `robotfreak/makerspace-verwaltung`), die App selbst spricht nur HTTP auf `127.0.0.1:5000`
   (`INVENTORY_HOST` in `.env` ändert die Adresse).
-- Aktualisieren: auf dem Raspi `git pull` und die App neu starten.
+- Aktualisieren: auf dem Server `git pull` und die App neu starten. Aktuelle Installation: `raspi500.local`.
+- Keine festen Pfade, Benutzer oder Hostnamen in Code, Units und README. `deploy/inventory.service` ist eine
+  Vorlage mit `@USER@` und `@DIR@`.
 - Debug-Modus nur mit `FLASK_DEBUG=1`.
 - Mehrere Datenbanken: `inventory.db` plus `.db`-Dateien in `databases/`.
 - `init_db.py` löscht alle Tabellen und legt Beispieldaten an. **Nie gegen die echte
