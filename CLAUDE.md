@@ -5,10 +5,11 @@ die ganze Logik in `app.py`.
 
 ## Betrieb
 
-- Läuft auf einem Raspberry Pi 500 unter `https://raspi500.local:5000` (selbst signiertes
-  Zertifikat `cert.pem`/`key.pem` neben `app.py`, sonst HTTP).
+- Läuft auf einem Raspberry Pi 500 unter `https://raspi500.local:15000`. HTTPS und Login macht
+  Caddy (`https/` in `robotfreak/makerspace-verwaltung`), die App selbst spricht nur HTTP auf `127.0.0.1:5000`
+  (`INVENTORY_HOST` in `.env` ändert die Adresse).
 - Aktualisieren: auf dem Raspi `git pull` und die App neu starten.
-- Debug-Modus nur mit `FLASK_DEBUG=1`; die App lauscht auf `0.0.0.0`.
+- Debug-Modus nur mit `FLASK_DEBUG=1`.
 - Mehrere Datenbanken: `inventory.db` plus `.db`-Dateien in `databases/`.
 - `init_db.py` löscht alle Tabellen und legt Beispieldaten an. **Nie gegen die echte
   `inventory.db` ausführen.**

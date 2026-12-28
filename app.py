@@ -8,6 +8,7 @@ import qrcode
 from io import BytesIO
 from dotenv import load_dotenv
 from PIL import Image, ImageDraw, ImageFont
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.utils import secure_filename
 import time
 import uuid
@@ -43,6 +44,8 @@ ALLOWED_DATASHEET = {'pdf'}
 ALLOWED_IMAGE = {'png', 'jpg', 'jpeg', 'gif', 'webp'}
 
 app = Flask(__name__)
+# Hinter Caddy: Schema (https) und Adresse des Browsers aus den Headern übernehmen, die Caddy setzt
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 _secret = os.getenv('SECRET_KEY')
 if not _secret:
     print("⚠️ SECRET_KEY fehlt in .env, verwende zufälligen Schlüssel (gilt bis zum Neustart)")
@@ -1134,17 +1137,10 @@ def check_main_db():
 
 if __name__ == '__main__':
     check_main_db()
-    # SSL Support
-    cert_path = os.path.join(BASE_DIR, 'cert.pem')
-    key_path = os.path.join(BASE_DIR, 'key.pem')
-    
     # Debug-Modus nur auf Wunsch: Der Werkzeug-Debugger wäre sonst im ganzen Netz erreichbar.
     debug = os.getenv('FLASK_DEBUG') == '1'
-
-    if os.path.exists(cert_path) and os.path.exists(key_path):
-        context = (cert_path, key_path)
-        print(f"Starting with SSL context: {context}")
-        app.run(host='0.0.0.0', port=5000, debug=debug, ssl_context=context)
-    else:
-        print("SSL certs not found, falling back to HTTP")
-        app.run(host='0.0.0.0', port=5000, debug=debug)
+    # Nur HTTP und nur für diesen Rechner: HTTPS und Login übernimmt Caddy, das auf demselben Raspi davorsteht.
+    host = os.getenv('INVENTORY_HOST', '127.0.0.1')
+    if os.path.exists(os.path.join(BASE_DIR, 'cert.pem')):
+        print("ℹ️ cert.pem wird nicht mehr benutzt, HTTPS kommt von Caddy (siehe README, Abschnitt HTTPS)")
+    app.run(host=host, port=5000, debug=debug)
